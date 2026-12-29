@@ -50,17 +50,33 @@ pub async fn upload_file(
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| file_path.clone());
-    let api_response = match client
-        .upload_file(&upload_token, &file_path, &visibility, password, domain, on_progress_opt)
-        .await
-    {
-        Ok(r) => {
-            crate::common::audit::record("upload", &format!("Uploaded {} ({})", file_name, r.url), "info");
-            r
-        }
-        Err(e) => {
-            crate::common::audit::record("upload_failed", &format!("Upload of {} failed: {}", file_name, e), "error");
-            return Err(e);
+
+    const MAX_ATTEMPTS: u32 = 3;
+    let mut attempt: u32 = 1;
+    let api_response = loop {
+        let cb = if attempt == 1 { on_progress_opt.take() } else { None };
+        match client
+            .upload_file(&upload_token, &file_path, &visibility, password.clone(), domain.clone(), cb)
+            .await
+        {
+            Ok(r) => {
+                if attempt > 1 {
+                    crate::flog!("upload_file: succeeded on attempt {}", attempt);
+                }
+                crate::common::audit::record("upload", &format!("Uploaded {} ({})", file_name, r.url), "info");
+                break r;
+            }
+            Err(e) => {
+                let retryable = is_retryable_upload_error(&e);
+                if attempt >= MAX_ATTEMPTS || !retryable {
+                    crate::common::audit::record("upload_failed", &format!("Upload of {} failed: {}", file_name, e), "error");
+                    return Err(e);
+                }
+                let backoff_ms = 500u64 * (1u64 << (attempt - 1));
+                crate::flog_err!("upload_file: attempt {} failed ({}), retrying in {}ms", attempt, e, backoff_ms);
+                tokio::time::sleep(std::time::Duration::from_millis(backoff_ms)).await;
+                attempt += 1;
+            }
         }
     };
 
@@ -71,6 +87,22 @@ pub async fn upload_file(
         size: api_response.size,
         file_type: api_response.file_type,
     })
+}
+
+fn is_retryable_upload_error(err: &str) -> bool {
+    let lower = err.to_lowercase();
+    lower.contains("timeout")
+        || lower.contains("timed out")
+        || lower.contains("connection")
+        || lower.contains("network")
+        || lower.contains("dns")
+        || lower.contains("reset")
+        || lower.contains("broken pipe")
+        || lower.contains("429")
+        || lower.contains("500")
+        || lower.contains("502")
+        || lower.contains("503")
+        || lower.contains("504")
 }
 
 async fn upload_file_chunked(
@@ -105,6 +137,7 @@ async fn upload_file_chunked(
     let mut offset: u64 = 0;
     let mut part_number: u32 = 1;
     let mut uploaded: u64 = 0;
+    let http_client = reqwest::Client::new();
 
     let mut file = tokio::fs::File::open(&file_path)
         .await
@@ -120,7 +153,7 @@ async fn upload_file_chunked(
             .get_chunk_url(&upload_token, &upload_id, part_number)
             .await?;
 
-        let resp = reqwest::Client::new()
+        let resp = http_client
             .put(&presigned_url)
             .header("Content-Type", mime_type.clone())
             .body(buffer)

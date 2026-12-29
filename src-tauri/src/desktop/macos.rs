@@ -35,6 +35,20 @@ pub fn request_elevation(window: &tauri::WebviewWindow) {
 }
 
 pub fn get_os_version() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(output) = std::process::Command::new("/usr/bin/sw_vers")
+            .arg("-productVersion")
+            .output()
+        {
+            if output.status.success() {
+                let ver = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !ver.is_empty() {
+                    return format!("macOS {}", ver);
+                }
+            }
+        }
+    }
     "macOS".to_string()
 }
 
