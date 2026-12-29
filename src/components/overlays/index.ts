@@ -1,3 +1,5 @@
+export { CaptureHud } from './CaptureHud'
+export type { CaptureHudProps } from './CaptureHud'
 export { ScreenshotToast } from './ScreenshotToast'
 export { LoginOverlay } from './LoginOverlay'
 export { RegionSelector } from './RegionSelector'

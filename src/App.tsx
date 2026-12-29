@@ -58,9 +58,10 @@ function AppContent() {
   const [showSplash, setShowSplash] = useState(true);
 
   useEffect(() => {
-    const timer = setTimeout(() => setShowSplash(false), 2000);
-    return () => clearTimeout(timer);
-  }, []);
+    if (config) {
+      setShowSplash(false);
+    }
+  }, [config]);
 
   if (!config) {
     return (

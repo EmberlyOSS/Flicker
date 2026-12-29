@@ -166,3 +166,23 @@ pub fn open_background_settings() {
 
     }
 }
+
+#[allow(dead_code)]
+pub fn reveal_in_finder(path: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let status = std::process::Command::new("/usr/bin/open")
+            .args(["-R", path])
+            .status()
+            .map_err(|e| format!("Failed to reveal file in Finder: {}", e))?;
+        if !status.success() {
+            return Err("Finder failed to reveal the requested file".to_string());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("reveal_in_finder is only supported on macOS".to_string())
+    }
+}

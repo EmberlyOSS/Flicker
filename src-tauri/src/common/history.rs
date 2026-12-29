@@ -46,6 +46,7 @@ pub fn load_history() -> Result<Vec<UploadHistoryItem>, String> {
 pub fn save_history(history: &[UploadHistoryItem]) -> Result<(), String> {
     let config_dir = get_config_dir()?;
     let history_path = config_dir.join("history.json");
+    let tmp_path = config_dir.join("history.json.tmp");
 
     let truncated = if history.len() > 100 {
         &history[..100]
@@ -56,8 +57,10 @@ pub fn save_history(history: &[UploadHistoryItem]) -> Result<(), String> {
     let json = serde_json::to_string_pretty(truncated)
         .map_err(|e| format!("Failed to serialize history: {}", e))?;
 
-    std::fs::write(&history_path, json)
-        .map_err(|e| format!("Failed to write history file: {}", e))?;
+    std::fs::write(&tmp_path, json)
+        .map_err(|e| format!("Failed to write temp history file: {}", e))?;
+    std::fs::rename(&tmp_path, &history_path)
+        .map_err(|e| format!("Failed to atomically save history file: {}", e))?;
 
     Ok(())
 }

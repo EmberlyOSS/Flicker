@@ -168,13 +168,24 @@ impl Default for VideoConfig {
 
 impl Default for HotkeyConfig {
     fn default() -> Self {
-        Self {
-            screenshot_fullscreen: "Control+Shift+S".to_string(),
-            screenshot_region: "Control+Shift+X".to_string(),
-            screenshot_all_monitors: "Control+Shift+A".to_string(),
-            upload_clipboard: "Control+Alt+U".to_string(),
-            open_app: DEFAULT_OPEN_APP_HOTKEY.to_string(),
-            record_video: default_record_video(),
+        if cfg!(target_os = "macos") {
+            Self {
+                screenshot_fullscreen: "Super+Shift+S".to_string(),
+                screenshot_region: "Super+Shift+X".to_string(),
+                screenshot_all_monitors: "Super+Shift+A".to_string(),
+                upload_clipboard: "Super+Alt+U".to_string(),
+                open_app: "Super+Alt+F".to_string(),
+                record_video: default_record_video(),
+            }
+        } else {
+            Self {
+                screenshot_fullscreen: "Control+Shift+S".to_string(),
+                screenshot_region: "Control+Shift+X".to_string(),
+                screenshot_all_monitors: "Control+Shift+A".to_string(),
+                upload_clipboard: "Control+Alt+U".to_string(),
+                open_app: DEFAULT_OPEN_APP_HOTKEY.to_string(),
+                record_video: default_record_video(),
+            }
         }
     }
 }
@@ -345,8 +356,11 @@ pub fn save_config(config: &AppConfig) -> Result<(), String> {
         .map_err(|e| format!("Failed to serialize config: {}", e))?;
     crate::flog!("save_config: writing {} bytes token_len={} to {:?}", json.len(), config.upload_token.len(), config_path);
 
-    std::fs::write(&config_path, json)
-        .map_err(|e| format!("Failed to write config file: {}", e))?;
+    let tmp_path = config_dir.join("config.json.tmp");
+    std::fs::write(&tmp_path, json)
+        .map_err(|e| format!("Failed to write temp config file: {}", e))?;
+    std::fs::rename(&tmp_path, &config_path)
+        .map_err(|e| format!("Failed to atomically save config file: {}", e))?;
 
     crate::flog!("save_config: done");
     Ok(())

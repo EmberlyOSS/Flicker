@@ -1,11 +1,34 @@
-import { Camera } from 'lucide-react'
+import { useState, useRef, useEffect } from 'react'
+import { Camera, ChevronDown, Crosshair, Monitor, Layers, ClipboardPaste } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { NotificationCenter } from '../notifications'
 import { SETTINGS_TAB_KEY } from '../settings/SettingsPage'
 import { AppNotification } from '../../types'
 
 export function Header() {
-    const { isLoggedIn, setShowLogin, takeFullscreenScreenshot, notifications, setActivePage } = useApp()
+    const {
+        isLoggedIn,
+        setShowLogin,
+        takeFullscreenScreenshot,
+        takeAllMonitorsScreenshot,
+        uploadClipboardImage,
+        setShowRegionSelector,
+        notifications,
+        setActivePage,
+    } = useApp()
+    const [menuOpen, setMenuOpen] = useState(false)
+    const menuRef = useRef<HTMLDivElement>(null)
+
+    useEffect(() => {
+        if (!menuOpen) return
+        const onClick = (e: MouseEvent) => {
+            if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+                setMenuOpen(false)
+            }
+        }
+        window.addEventListener('mousedown', onClick)
+        return () => window.removeEventListener('mousedown', onClick)
+    }, [menuOpen])
 
     const handleAction = (actionId: string, notification: AppNotification) => {
         notifications.markAsRead(notification.id)
@@ -41,13 +64,54 @@ export function Header() {
                 />
 
                 {isLoggedIn ? (
-                    <button
-                        onClick={takeFullscreenScreenshot}
-                        className="flex items-center gap-2 px-4 py-2 text-sm font-medium transition-colors rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
-                    >
-                        <Camera size={16} />
-                        Capture
-                    </button>
+                    <div className="relative flex items-stretch h-9" ref={menuRef}>
+                        <button
+                            onClick={takeFullscreenScreenshot}
+                            className="flex items-center gap-2 h-full pl-4 pr-3 text-sm font-medium transition-colors rounded-l-lg bg-primary text-primary-foreground hover:bg-primary/90"
+                        >
+                            <Camera size={16} />
+                            Capture
+                        </button>
+                        <button
+                            onClick={() => setMenuOpen(v => !v)}
+                            aria-label="More capture modes"
+                            className="flex items-center justify-center h-full px-2.5 transition-colors rounded-r-lg border-l border-primary-foreground/20 bg-primary text-primary-foreground hover:bg-primary/90"
+                        >
+                            <ChevronDown size={16} />
+                        </button>
+                        {menuOpen && (
+                            <div className="absolute right-0 top-full mt-2 w-48 py-1 rounded-lg border border-border bg-card shadow-xl z-50">
+                                <button
+                                    onClick={() => { setMenuOpen(false); setShowRegionSelector(true) }}
+                                    className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-foreground hover:bg-secondary/70 transition-colors"
+                                >
+                                    <Crosshair size={14} className="text-primary" />
+                                    Capture Region
+                                </button>
+                                <button
+                                    onClick={() => { setMenuOpen(false); takeFullscreenScreenshot() }}
+                                    className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-foreground hover:bg-secondary/70 transition-colors"
+                                >
+                                    <Monitor size={14} className="text-primary" />
+                                    Fullscreen
+                                </button>
+                                <button
+                                    onClick={() => { setMenuOpen(false); takeAllMonitorsScreenshot() }}
+                                    className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-foreground hover:bg-secondary/70 transition-colors"
+                                >
+                                    <Layers size={14} className="text-primary" />
+                                    All Monitors
+                                </button>
+                                <button
+                                    onClick={() => { setMenuOpen(false); uploadClipboardImage() }}
+                                    className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-foreground hover:bg-secondary/70 transition-colors"
+                                >
+                                    <ClipboardPaste size={14} className="text-primary" />
+                                    Upload Clipboard
+                                </button>
+                            </div>
+                        )}
+                    </div>
                 ) : (
                     <button
                         onClick={() => setShowLogin(true)}

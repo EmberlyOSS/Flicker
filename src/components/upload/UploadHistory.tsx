@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import {
   Copy, Trash2, ExternalLink, History, Check, Clock, File,
   Image, Video, Music, FileText, ChevronLeft, ChevronRight,
@@ -54,14 +54,14 @@ function getFileCategory(item: UploadHistoryItem): 'image' | 'video' | 'audio' |
 }
 
 function FileIcon({ category, size = 20 }: { category: ReturnType<typeof getFileCategory>; size?: number }) {
-  const className = size === 20 ? "w-5 h-5" : `w-${size} h-${size}`
+  const style = { width: size, height: size }
 
   switch (category) {
-    case 'image': return <Image className={`${className} text-primary`} />
-    case 'video': return <Video className={`${className} text-primary`} />
-    case 'audio': return <Music className={`${className} text-primary`} />
-    case 'document': return <FileText className={`${className} text-primary`} />
-    default: return <File className={`${className} text-muted-foreground`} />
+    case 'image': return <Image style={style} className="text-primary" />
+    case 'video': return <Video style={style} className="text-primary" />
+    case 'audio': return <Music style={style} className="text-primary" />
+    case 'document': return <FileText style={style} className="text-primary" />
+    default: return <File style={style} className="text-muted-foreground" />
   }
 }
 
@@ -87,6 +87,8 @@ function formatTime(timestamp: number): string {
 function PreviewModal({
   item,
   onClose,
+  onPrev,
+  onNext,
   onCopy,
   onDelete,
   clipboardFormat,
@@ -95,6 +97,8 @@ function PreviewModal({
 }: {
   item: UploadHistoryItem
   onClose: () => void
+  onPrev?: () => void
+  onNext?: () => void
   onCopy?: (url: string) => void
   onDelete?: (url: string) => void
   clipboardFormat?: ClipboardFormat
@@ -110,6 +114,16 @@ function PreviewModal({
   const category = getFileCategory(item)
   const previewUrl = getPreviewUrl(item.url)
   const canManage = !!(item.fileId && uploadToken)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+      if (e.key === 'ArrowLeft' && onPrev) onPrev()
+      if (e.key === 'ArrowRight' && onNext) onNext()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose, onPrev, onNext])
 
   const handleCopy = () => {
     copyToClipboard(formatForClipboard(item.url, item.name, clipboardFormat))
@@ -182,6 +196,7 @@ function PreviewModal({
               <img
                 src={previewUrl}
                 alt={item.name}
+                decoding="async"
                 className="block rounded-lg shadow-2xl max-w-none max-h-none"
                 style={{ width: 'auto', height: 'auto', imageRendering: 'auto' }}
                 draggable={false}
@@ -346,6 +361,8 @@ function Thumbnail({ item, onClick }: { item: UploadHistoryItem; onClick: () => 
         <img
           src={previewUrl}
           alt={item.name}
+          loading="lazy"
+          decoding="async"
           className={`w-full h-full object-cover transition-all duration-300 ${loaded ? 'opacity-100' : 'opacity-0'} group-hover:scale-105`}
           onLoad={() => setLoaded(true)}
           onError={() => setError(true)}
@@ -772,7 +789,7 @@ export function UploadHistory({ history, onCopy, onDelete, clipboardFormat, uplo
                   className="relative w-16 h-16 rounded-lg overflow-hidden bg-secondary/30 flex-shrink-0 border border-border/30 hover:border-primary/30 transition-all"
                 >
                   {category === 'image' ? (
-                    <img src={previewUrl} alt={item.name} className="w-full h-full object-cover" />
+                    <img src={previewUrl} alt={item.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center">
                       <FileIcon category={category} size={24} />
@@ -894,17 +911,24 @@ export function UploadHistory({ history, onCopy, onDelete, clipboardFormat, uplo
         </div>
       )}
 
-      {previewItem && (
-        <PreviewModal
-          item={previewItem}
-          onClose={() => setPreviewItem(null)}
-          onCopy={onCopy}
-          onDelete={onDelete}
-          clipboardFormat={clipboardFormat}
-          uploadToken={uploadToken}
-          uploadUrl={uploadUrl}
-        />
-      )}
+      {previewItem && (() => {
+        const idx = filteredHistory.findIndex(i => i.url === previewItem.url)
+        const handlePrev = idx > 0 ? () => setPreviewItem(filteredHistory[idx - 1]) : undefined
+        const handleNext = idx >= 0 && idx < filteredHistory.length - 1 ? () => setPreviewItem(filteredHistory[idx + 1]) : undefined
+        return (
+          <PreviewModal
+            item={previewItem}
+            onClose={() => setPreviewItem(null)}
+            onPrev={handlePrev}
+            onNext={handleNext}
+            onCopy={onCopy}
+            onDelete={onDelete}
+            clipboardFormat={clipboardFormat}
+            uploadToken={uploadToken}
+            uploadUrl={uploadUrl}
+          />
+        )
+      })()}
     </div>
   )
 }
