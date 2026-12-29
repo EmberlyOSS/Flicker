@@ -226,9 +226,17 @@ pub fn get_config_dir() -> Result<PathBuf, String> {
 const KEYCHAIN_SERVICE: &str = "ca.embrly.flicker";
 #[cfg(target_os = "macos")]
 const KEYCHAIN_ACCOUNT: &str = "upload_token";
+#[cfg(target_os = "macos")]
+static KEYCHAIN_TOKEN_CACHE: once_cell::sync::Lazy<std::sync::Mutex<Option<String>>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
 
 #[cfg(target_os = "macos")]
 fn keychain_get_token() -> Option<String> {
+    if let Ok(guard) = KEYCHAIN_TOKEN_CACHE.lock() {
+        if let Some(cached) = guard.as_ref() {
+            return if cached.is_empty() { None } else { Some(cached.clone()) };
+        }
+    }
     let output = std::process::Command::new("/usr/bin/security")
         .args([
             "find-generic-password",
@@ -240,10 +248,14 @@ fn keychain_get_token() -> Option<String> {
         ])
         .output()
         .ok()?;
-    if !output.status.success() {
-        return None;
+    let token = if output.status.success() {
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    } else {
+        String::new()
+    };
+    if let Ok(mut guard) = KEYCHAIN_TOKEN_CACHE.lock() {
+        *guard = Some(token.clone());
     }
-    let token = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if token.is_empty() {
         None
     } else {
@@ -263,6 +275,9 @@ fn keychain_set_token(token: &str) -> Result<(), String> {
                 KEYCHAIN_ACCOUNT,
             ])
             .output();
+        if let Ok(mut guard) = KEYCHAIN_TOKEN_CACHE.lock() {
+            *guard = Some(String::new());
+        }
         return Ok(());
     }
 
@@ -285,6 +300,9 @@ fn keychain_set_token(token: &str) -> Result<(), String> {
             "Failed to store upload token in macOS Keychain: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
+    }
+    if let Ok(mut guard) = KEYCHAIN_TOKEN_CACHE.lock() {
+        *guard = Some(token.to_string());
     }
     Ok(())
 }

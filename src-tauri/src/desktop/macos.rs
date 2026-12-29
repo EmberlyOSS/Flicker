@@ -186,3 +186,19 @@ pub fn reveal_in_finder(path: &str) -> Result<(), String> {
         Err("reveal_in_finder is only supported on macOS".to_string())
     }
 }
+
+pub fn quick_look_file(path: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/qlmanage")
+            .args(["-p", path])
+            .spawn()
+            .map_err(|e| format!("Failed to open Quick Look: {}", e))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("quick_look_file is only supported on macOS".to_string())
+    }
+}

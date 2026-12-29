@@ -846,6 +846,32 @@ fn open_screen_recording_settings() {
 }
 
 #[tauri::command]
+fn quick_look_file(path: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        desktop::macos::quick_look_file(&path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("quick_look_file is only supported on macOS".to_string())
+    }
+}
+
+#[tauri::command]
+fn reveal_in_finder(path: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        desktop::macos::reveal_in_finder(&path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("reveal_in_finder is only supported on macOS".to_string())
+    }
+}
+
+#[tauri::command]
 fn open_accessibility_settings() {
     #[cfg(target_os = "macos")]
     desktop::macos::open_accessibility_settings();
@@ -972,6 +998,8 @@ pub fn run() {
             open_background_settings,
             open_screen_recording_settings,
             open_accessibility_settings,
+            reveal_in_finder,
+            quick_look_file,
             start_video_recording,
             stop_video_recording,
             cancel_video_recording,

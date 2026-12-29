@@ -11,7 +11,7 @@ pub fn setup_system_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show_item, &capture_region_item, &capture_screen_item, &capture_all_item, &separator, &quit_item])?;
     
-    let tray = tauri::tray::TrayIconBuilder::new();
+    let tray = tauri::tray::TrayIconBuilder::with_id("flicker-tray");
     #[cfg(target_os = "macos")]
     let tray = tray
         .icon(tauri::image::Image::from_bytes(include_bytes!("../../icons/tray-template.png"))?)
@@ -57,7 +57,9 @@ pub fn setup_system_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
             }
         })
         .build(app)?;
-    
+
+    app.manage(_tray);
+
     Ok(())
 }
 
@@ -184,5 +186,16 @@ pub fn exit_app(app: &tauri::AppHandle) {
 
 pub fn send_os_notification(app: &tauri::AppHandle, title: &str, body: &str) {
     use tauri_plugin_notification::NotificationExt;
-    let _ = app.notification().builder().title(title).body(body).show();
+    let res = app.notification().builder().title(title).body(body).show();
+    if let Err(e) = res {
+        crate::flog_err!("send_os_notification failed: {}", e);
+        #[cfg(target_os = "macos")]
+        {
+            let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+            let script = format!("display notification \"{}\" with title \"{}\"", esc(body), esc(title));
+            let _ = std::process::Command::new("/usr/bin/osascript")
+                .args(["-e", &script])
+                .spawn();
+        }
+    }
 }
