@@ -846,6 +846,202 @@ fn open_screen_recording_settings() {
 }
 
 #[tauri::command]
+async fn ocr_image(path: String) -> Result<String, String> {
+    let mut temp_path: Option<std::path::PathBuf> = None;
+    let target_path = if path.starts_with("http://") || path.starts_with("https://") {
+        let resp = reqwest::get(&path)
+            .await
+            .map_err(|e| format!("Failed to fetch image for OCR: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to fetch image for OCR: HTTP {}", resp.status()));
+        }
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("Failed to read image bytes: {}", e))?;
+        let tmp = std::env::temp_dir().join(format!("flicker_ocr_{}.png", uuid::Uuid::new_v4()));
+        std::fs::write(&tmp, &bytes)
+            .map_err(|e| format!("Failed to write temp OCR file: {}", e))?;
+        let s = tmp.to_string_lossy().to_string();
+        temp_path = Some(tmp);
+        s
+    } else {
+        path
+    };
+
+    let result = ocr_local_path(&target_path);
+    if let Some(tmp) = temp_path {
+        let _ = std::fs::remove_file(tmp);
+    }
+    result
+}
+
+fn ocr_local_path(path: &str) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        desktop::macos::ocr_image(path)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let escaped = path.replace('\'', "''");
+        let script = format!(
+            "Add-Type -AssemblyName System.Runtime.WindowsRuntime; \
+             [void][Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]; \
+             [void][Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics,ContentType=WindowsRuntime]; \
+             [void][Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]; \
+             function Await($op, $t) {{ \
+               $m = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {{ $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' }})[0]; \
+               $task = $m.MakeGenericMethod($t).Invoke($null, @($op)); \
+               $task.Wait() | Out-Null; $task.Result \
+             }}; \
+             $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('{}')) ([Windows.Storage.StorageFile]); \
+             $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream]); \
+             $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder]); \
+             $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap]); \
+             $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages(); \
+             $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult]); \
+             $result.Text",
+            escaped
+        );
+        let output = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output()
+            .map_err(|e| format!("Failed to run Windows OCR: {}", e))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Windows OCR failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let output = std::process::Command::new("tesseract")
+            .args([path, "stdout"])
+            .output()
+            .map_err(|_| "OCR on Linux requires tesseract (install with your package manager)".to_string())?;
+        if !output.status.success() {
+            return Err(format!(
+                "tesseract OCR failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+}
+
+#[tauri::command]
+async fn detect_qr_codes(path: String) -> Result<Vec<String>, String> {
+    let mut temp_path: Option<std::path::PathBuf> = None;
+    let target_path = if path.starts_with("http://") || path.starts_with("https://") {
+        let resp = reqwest::get(&path)
+            .await
+            .map_err(|e| format!("Failed to fetch image for QR detection: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to fetch image for QR detection: HTTP {}", resp.status()));
+        }
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("Failed to read image bytes: {}", e))?;
+        let tmp = std::env::temp_dir().join(format!("flicker_qr_{}.png", uuid::Uuid::new_v4()));
+        std::fs::write(&tmp, &bytes)
+            .map_err(|e| format!("Failed to write temp QR file: {}", e))?;
+        let s = tmp.to_string_lossy().to_string();
+        temp_path = Some(tmp);
+        s
+    } else {
+        path
+    };
+
+    #[cfg(target_os = "macos")]
+    let result = desktop::macos::detect_qr_codes(&target_path);
+    #[cfg(not(target_os = "macos"))]
+    let result: Result<Vec<String>, String> = Err("detect_qr_codes is only supported on macOS".to_string());
+
+    if let Some(tmp) = temp_path {
+        let _ = std::fs::remove_file(tmp);
+    }
+    result
+}
+
+#[tauri::command]
+fn share_file(path: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        desktop::macos::share_file(&path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("share_file is only supported on macOS".to_string())
+    }
+}
+
+#[tauri::command]
+fn get_retry_queue() -> Result<Vec<common::retry_queue::PendingUpload>, String> {
+    common::retry_queue::load_retry_queue()
+}
+
+#[tauri::command]
+fn remove_retry_item(file_path: String) -> Result<(), String> {
+    common::retry_queue::remove_from_retry_queue(&file_path)
+}
+
+#[tauri::command]
+fn quick_look_file(path: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        desktop::macos::quick_look_file(&path)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &path])
+            .spawn()
+            .map_err(|e| format!("Failed to preview file: {}", e))?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("Failed to preview file: {}", e))?;
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn reveal_in_finder(path: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        desktop::macos::reveal_in_finder(&path)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(format!("/select,{}", path))
+            .spawn()
+            .map_err(|e| format!("Failed to reveal file in Explorer: {}", e))?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let parent = std::path::Path::new(&path)
+            .parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.clone());
+        std::process::Command::new("xdg-open")
+            .arg(parent)
+            .spawn()
+            .map_err(|e| format!("Failed to open containing folder: {}", e))?;
+        Ok(())
+    }
+}
+
+#[tauri::command]
 fn open_accessibility_settings() {
     #[cfg(target_os = "macos")]
     desktop::macos::open_accessibility_settings();
@@ -972,6 +1168,13 @@ pub fn run() {
             open_background_settings,
             open_screen_recording_settings,
             open_accessibility_settings,
+            reveal_in_finder,
+            quick_look_file,
+            ocr_image,
+            detect_qr_codes,
+            share_file,
+            get_retry_queue,
+            remove_retry_item,
             start_video_recording,
             stop_video_recording,
             cancel_video_recording,

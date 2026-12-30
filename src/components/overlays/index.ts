@@ -1,3 +1,7 @@
+export { AnnotationEditor } from './AnnotationEditor'
+export type { AnnotationEditorProps } from './AnnotationEditor'
+export { CaptureHud } from './CaptureHud'
+export type { CaptureHudProps } from './CaptureHud'
 export { ScreenshotToast } from './ScreenshotToast'
 export { LoginOverlay } from './LoginOverlay'
 export { RegionSelector } from './RegionSelector'

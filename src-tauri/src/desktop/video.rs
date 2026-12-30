@@ -8,6 +8,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt as _;
 use crate::common::{get_recordings_dir, generate_recording_filename, UploadCompleteEvent};
 
 #[cfg(all(feature = "desktop", target_os = "macos"))]
+#[allow(dead_code)]
 async fn start_scap_mp4_recording(
     _output_path: std::path::PathBuf,
     _region: Option<VideoRegion>,

@@ -259,7 +259,7 @@ pub async fn do_capture(app: AppHandle, capture_all: bool) {
     CAPTURING.store(false, Ordering::SeqCst);
 }
 
-async fn do_clipboard_upload(app: AppHandle) {
+pub async fn do_clipboard_upload(app: AppHandle) {
     let config = crate::common::load_config().unwrap_or_default();
     if config.upload_token.trim().is_empty() {
         crate::desktop::app::send_os_notification(&app, "Not logged in", "Please sign in");

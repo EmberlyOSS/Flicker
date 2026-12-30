@@ -235,6 +235,7 @@ fn get_windows_version() -> String {
 }
 
 #[cfg(not(target_os = "windows"))]
+#[allow(dead_code)]
 fn get_windows_version() -> String {
     "Unknown".to_string()
 }

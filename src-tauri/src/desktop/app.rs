@@ -7,11 +7,14 @@ pub fn setup_system_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     let capture_region_item = MenuItem::with_id(app, "capture-region", "Capture Region", true, None::<&str>)?;
     let capture_screen_item = MenuItem::with_id(app, "capture-screen", "Capture Screen", true, None::<&str>)?;
     let capture_all_item = MenuItem::with_id(app, "capture-all", "Capture All Monitors", true, None::<&str>)?;
+    let upload_clipboard_item = MenuItem::with_id(app, "upload-clipboard", "Upload Clipboard", true, None::<&str>)?;
+    let capture_delay_3_item = MenuItem::with_id(app, "capture-delay-3", "Capture Screen (3s delay)", true, None::<&str>)?;
+    let capture_delay_5_item = MenuItem::with_id(app, "capture-delay-5", "Capture Screen (5s delay)", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_item, &capture_region_item, &capture_screen_item, &capture_all_item, &separator, &quit_item])?;
+    let menu = Menu::with_items(app, &[&show_item, &capture_region_item, &capture_screen_item, &capture_all_item, &capture_delay_3_item, &capture_delay_5_item, &upload_clipboard_item, &separator, &quit_item])?;
     
-    let tray = tauri::tray::TrayIconBuilder::new();
+    let tray = tauri::tray::TrayIconBuilder::with_id("flicker-tray");
     #[cfg(target_os = "macos")]
     let tray = tray
         .icon(tauri::image::Image::from_bytes(include_bytes!("../../icons/tray-template.png"))?)
@@ -45,6 +48,26 @@ pub fn setup_system_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
                         crate::desktop::hotkeys::do_capture(handle, true).await;
                     });
                 }
+                "upload-clipboard" => {
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        crate::desktop::hotkeys::do_clipboard_upload(handle).await;
+                    });
+                }
+                "capture-delay-3" => {
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                        crate::desktop::hotkeys::do_capture(handle, false).await;
+                    });
+                }
+                "capture-delay-5" => {
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                        crate::desktop::hotkeys::do_capture(handle, false).await;
+                    });
+                }
                 "quit" => {
                     app.exit(0);
                 }
@@ -57,7 +80,9 @@ pub fn setup_system_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
             }
         })
         .build(app)?;
-    
+
+    app.manage(_tray);
+
     Ok(())
 }
 
@@ -184,5 +209,16 @@ pub fn exit_app(app: &tauri::AppHandle) {
 
 pub fn send_os_notification(app: &tauri::AppHandle, title: &str, body: &str) {
     use tauri_plugin_notification::NotificationExt;
-    let _ = app.notification().builder().title(title).body(body).show();
+    let res = app.notification().builder().title(title).body(body).show();
+    if let Err(e) = res {
+        crate::flog_err!("send_os_notification failed: {}", e);
+        #[cfg(target_os = "macos")]
+        {
+            let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+            let script = format!("display notification \"{}\" with title \"{}\"", esc(body), esc(title));
+            let _ = std::process::Command::new("/usr/bin/osascript")
+                .args(["-e", &script])
+                .spawn();
+        }
+    }
 }

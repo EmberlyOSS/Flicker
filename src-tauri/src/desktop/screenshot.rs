@@ -49,7 +49,7 @@ pub async fn capture_screenshot(monitor_index: Option<usize>) -> Result<Screensh
 async fn capture_screenshot_macos_cli(
     monitor_index: Option<usize>,
 ) -> Result<ScreenshotResult, String> {
-    use std::process::Command;
+    use tokio::process::Command;
     let filename = file::generate_screenshot_filename("screenshot");
     let screenshots_dir = file::get_screenshots_dir()?;
     let file_path = screenshots_dir.join(&filename);
@@ -69,6 +69,7 @@ async fn capture_screenshot_macos_cli(
     cmd.arg(&path_str);
     let output = cmd
         .output()
+        .await
         .map_err(|e| format!("screencapture failed: {}", e))?;
     if !output.status.success() {
         return Err(format!(
@@ -76,11 +77,12 @@ async fn capture_screenshot_macos_cli(
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    let img = image::open(&file_path).map_err(|e| format!("Failed to open capture: {}", e))?;
+    let (width, height) = image::image_dimensions(&file_path)
+        .map_err(|e| format!("Failed to read capture dimensions: {}", e))?;
     Ok(ScreenshotResult {
         path: path_str,
-        width: img.width(),
-        height: img.height(),
+        width,
+        height,
     })
 }
 
@@ -139,7 +141,7 @@ async fn capture_region_macos_screencapture(
     height: u32,
     monitor_index: Option<usize>,
 ) -> Result<ScreenshotResult, String> {
-    use std::process::Command;
+    use tokio::process::Command;
 
     let scale = if let Some(idx) = monitor_index {
         Screen::all().ok().and_then(|s| s.get(idx).map(|sc| sc.display_info.scale_factor as f64)).unwrap_or(1.0)
@@ -158,16 +160,18 @@ async fn capture_region_macos_screencapture(
     let output = Command::new("screencapture")
         .args(["-x", "-R", &rect, &file_path.to_string_lossy().to_string()])
         .output()
+        .await
         .map_err(|e| format!("screencapture failed: {}", e))?;
     if !output.status.success() {
         return Err(format!("screencapture failed: {:?}", String::from_utf8_lossy(&output.stderr)));
     }
 
-    let img = image::open(&file_path).map_err(|e| format!("Failed to open capture: {}", e))?;
+    let (img_width, img_height) = image::image_dimensions(&file_path)
+        .map_err(|e| format!("Failed to read capture dimensions: {}", e))?;
     Ok(ScreenshotResult {
         path: file_path.to_string_lossy().to_string(),
-        width: img.width(),
-        height: img.height(),
+        width: img_width,
+        height: img_height,
     })
 }
 
@@ -203,55 +207,58 @@ async fn capture_window_macos(
         kCGNullWindowID, kCGWindowBounds, kCGWindowListOptionOnScreenOnly, kCGWindowOwnerName,
         CGWindowListCopyWindowInfo,
     };
-    use std::process::Command;
+    use tokio::process::Command;
 
-    let window_list = unsafe { CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID) };
-    if window_list.is_null() {
-        return Err("Failed to get window list".to_string());
-    }
-    let cf_array: CFArray<CFType> = unsafe { CFArray::wrap_under_create_rule(window_list) };
-
-    let mut target_bounds: Option<(f64, f64, f64, f64)> = None;
-
-    for dict_cf in cf_array.iter() {
-        let dict: CFDictionary = unsafe { CFDictionary::wrap_under_get_rule(dict_cf.as_CFTypeRef() as *mut _) };
-
-        let bounds_ptr = match unsafe { dict.find(kCGWindowBounds as *const _ as *const _) } {
-            Some(v) => v,
-            None => continue,
-        };
-        let bounds_dict: CFDictionary = unsafe { CFDictionary::wrap_under_get_rule(*bounds_ptr as *mut _) };
-        let get_num = |key: &str| -> Option<f64> {
-            let cf_key = CFString::new(key);
-            let val = bounds_dict.find(cf_key.as_concrete_TypeRef() as *const _)?;
-            let num = unsafe { CFNumber::wrap_under_get_rule(*val as *mut _) };
-            num.to_f64()
-        };
-        let wx = get_num("X").unwrap_or(0.0);
-        let wy = get_num("Y").unwrap_or(0.0);
-        let ww = get_num("Width").unwrap_or(0.0);
-        let wh = get_num("Height").unwrap_or(0.0);
-
-        if ww < 50.0 || wh < 50.0 {
-            continue;
+    let target_bounds: Option<(f64, f64, f64, f64)> = {
+        let window_list = unsafe { CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID) };
+        if window_list.is_null() {
+            return Err("Failed to get window list".to_string());
         }
+        let cf_array: CFArray<CFType> = unsafe { CFArray::wrap_under_create_rule(window_list) };
 
-        let px = x as f64;
-        let py = y as f64;
-        if px < wx || px > wx + ww || py < wy || py > wy + wh {
-            continue;
-        }
+        let mut found: Option<(f64, f64, f64, f64)> = None;
 
-        if let Some(owner_ptr) = unsafe { dict.find(kCGWindowOwnerName as *const _ as *const _) } {
-            let owner: CFString = unsafe { CFString::wrap_under_get_rule(*owner_ptr as *mut _) };
-            if owner.to_string() == "Flicker" {
+        for dict_cf in cf_array.iter() {
+            let dict: CFDictionary = unsafe { CFDictionary::wrap_under_get_rule(dict_cf.as_CFTypeRef() as *mut _) };
+
+            let bounds_ptr = match unsafe { dict.find(kCGWindowBounds as *const _ as *const _) } {
+                Some(v) => v,
+                None => continue,
+            };
+            let bounds_dict: CFDictionary = unsafe { CFDictionary::wrap_under_get_rule(*bounds_ptr as *mut _) };
+            let get_num = |key: &str| -> Option<f64> {
+                let cf_key = CFString::new(key);
+                let val = bounds_dict.find(cf_key.as_concrete_TypeRef() as *const _)?;
+                let num = unsafe { CFNumber::wrap_under_get_rule(*val as *mut _) };
+                num.to_f64()
+            };
+            let wx = get_num("X").unwrap_or(0.0);
+            let wy = get_num("Y").unwrap_or(0.0);
+            let ww = get_num("Width").unwrap_or(0.0);
+            let wh = get_num("Height").unwrap_or(0.0);
+
+            if ww < 50.0 || wh < 50.0 {
                 continue;
             }
-        }
 
-        target_bounds = Some((wx, wy, ww, wh));
-        break;
-    }
+            let px = x as f64;
+            let py = y as f64;
+            if px < wx || px > wx + ww || py < wy || py > wy + wh {
+                continue;
+            }
+
+            if let Some(owner_ptr) = unsafe { dict.find(kCGWindowOwnerName as *const _ as *const _) } {
+                let owner: CFString = unsafe { CFString::wrap_under_get_rule(*owner_ptr as *mut _) };
+                if owner.to_string() == "Flicker" {
+                    continue;
+                }
+            }
+
+            found = Some((wx, wy, ww, wh));
+            break;
+        }
+        found
+    };
 
     let (wx, wy, ww, wh) = target_bounds.ok_or("No window found at point".to_string())?;
 
@@ -263,16 +270,18 @@ async fn capture_window_macos(
     let output = Command::new("screencapture")
         .args(["-x", "-R", &rect, &file_path.to_string_lossy().to_string()])
         .output()
+        .await
         .map_err(|e| format!("screencapture -R failed: {}", e))?;
     if !output.status.success() {
         return Err(format!("screencapture -R failed: {:?}", String::from_utf8_lossy(&output.stderr)));
     }
 
-    let img = image::open(&file_path).map_err(|e| format!("Failed to open window capture: {}", e))?;
+    let (width, height) = image::image_dimensions(&file_path)
+        .map_err(|e| format!("Failed to read window capture dimensions: {}", e))?;
     Ok(ScreenshotResult {
         path: file_path.to_string_lossy().to_string(),
-        width: img.width(),
-        height: img.height(),
+        width,
+        height,
     })
 }
 
@@ -307,16 +316,9 @@ pub async fn capture_all_monitors() -> Result<ScreenshotResult, String> {
         let capture = screen.capture()
             .map_err(|e| format!("Failed to capture screen: {}", e))?;
 
-        let offset_x = (info.x - min_x) as u32;
-        let offset_y = (info.y - min_y) as u32;
-
-        for (x, y, pixel) in capture.enumerate_pixels() {
-            let dest_x = offset_x + x;
-            let dest_y = offset_y + y;
-            if dest_x < total_width && dest_y < total_height {
-                combined.put_pixel(dest_x, dest_y, *pixel);
-            }
-        }
+        let offset_x = (info.x - min_x) as i64;
+        let offset_y = (info.y - min_y) as i64;
+        image::imageops::replace(&mut combined, &capture, offset_x, offset_y);
     }
 
     let filename = file::generate_screenshot_filename("screenshot_all");

@@ -1,9 +1,10 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Copy, Trash2, ExternalLink, History, Check, Clock, File,
   Image, Video, Music, FileText, ChevronLeft, ChevronRight,
   Grid3x3, LayoutList, Eye, X, Download, Search, Calendar,
-  ArrowUpDown, SortAsc, SortDesc, CheckSquare, Square, Lock, Globe, Loader2
+  ArrowUpDown, SortAsc, SortDesc, CheckSquare, Square, Lock, Globe, Loader2, ScanText
 } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -54,14 +55,14 @@ function getFileCategory(item: UploadHistoryItem): 'image' | 'video' | 'audio' |
 }
 
 function FileIcon({ category, size = 20 }: { category: ReturnType<typeof getFileCategory>; size?: number }) {
-  const className = size === 20 ? "w-5 h-5" : `w-${size} h-${size}`
+  const style = { width: size, height: size }
 
   switch (category) {
-    case 'image': return <Image className={`${className} text-primary`} />
-    case 'video': return <Video className={`${className} text-primary`} />
-    case 'audio': return <Music className={`${className} text-primary`} />
-    case 'document': return <FileText className={`${className} text-primary`} />
-    default: return <File className={`${className} text-muted-foreground`} />
+    case 'image': return <Image style={style} className="text-primary" />
+    case 'video': return <Video style={style} className="text-primary" />
+    case 'audio': return <Music style={style} className="text-primary" />
+    case 'document': return <FileText style={style} className="text-primary" />
+    default: return <File style={style} className="text-muted-foreground" />
   }
 }
 
@@ -87,6 +88,8 @@ function formatTime(timestamp: number): string {
 function PreviewModal({
   item,
   onClose,
+  onPrev,
+  onNext,
   onCopy,
   onDelete,
   clipboardFormat,
@@ -95,6 +98,8 @@ function PreviewModal({
 }: {
   item: UploadHistoryItem
   onClose: () => void
+  onPrev?: () => void
+  onNext?: () => void
   onCopy?: (url: string) => void
   onDelete?: (url: string) => void
   clipboardFormat?: ClipboardFormat
@@ -102,6 +107,10 @@ function PreviewModal({
   uploadUrl?: string
 }) {
   const [copied, setCopied] = useState(false)
+  const [ocrLoading, setOcrLoading] = useState(false)
+  const [ocrCopied, setOcrCopied] = useState(false)
+  const [ocrText, setOcrText] = useState<string | null>(null)
+  const [ocrError, setOcrError] = useState<string | null>(null)
   const [visibility, setVisibility] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC')
   const [password, setPassword] = useState('')
   const [updating, setUpdating] = useState(false)
@@ -110,6 +119,16 @@ function PreviewModal({
   const category = getFileCategory(item)
   const previewUrl = getPreviewUrl(item.url)
   const canManage = !!(item.fileId && uploadToken)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+      if (e.key === 'ArrowLeft' && onPrev) onPrev()
+      if (e.key === 'ArrowRight' && onNext) onNext()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose, onPrev, onNext])
 
   const handleCopy = () => {
     copyToClipboard(formatForClipboard(item.url, item.name, clipboardFormat))
@@ -139,13 +158,13 @@ function PreviewModal({
     }
   }
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="relative max-w-4xl w-full max-h-[90vh] glass-card overflow-hidden border border-border/50"
+        className="relative max-w-4xl w-full max-h-[calc(100vh-3.5rem)] flex flex-col glass-card overflow-hidden border border-border/50"
         onClick={e => e.stopPropagation()}
       >
 
@@ -176,14 +195,14 @@ function PreviewModal({
           </button>
         </div>
 
-        <div className="overflow-auto bg-black/30 max-h-[65vh]">
+        <div className="overflow-auto bg-black/30 flex-1 min-h-0">
           {category === 'image' && (
-            <div className="p-6 flex justify-center">
+            <div className="p-4 flex items-center justify-center">
               <img
                 src={previewUrl}
                 alt={item.name}
-                className="block rounded-lg shadow-2xl max-w-none max-h-none"
-                style={{ width: 'auto', height: 'auto', imageRendering: 'auto' }}
+                decoding="async"
+                className="block rounded-lg shadow-2xl max-w-full max-h-[48vh] w-auto h-auto object-contain"
                 draggable={false}
               />
             </div>
@@ -266,7 +285,30 @@ function PreviewModal({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2 p-4 border-t border-border/50 bg-background/50">
+        {(ocrText !== null || ocrError) && (
+          <div className="px-4 py-2.5 border-t border-border/50 bg-background/40 shrink-0">
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                {ocrError ? 'OCR Error' : 'Extracted Text (copied to clipboard)'}
+              </span>
+              <button
+                onClick={() => { setOcrText(null); setOcrError(null) }}
+                className="text-xs text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {ocrError ? (
+              <p className="text-xs text-destructive">{ocrError}</p>
+            ) : (
+              <pre className="text-xs text-foreground whitespace-pre-wrap break-words max-h-28 overflow-auto p-2 rounded-md bg-secondary/40 border border-border/40 font-mono">
+                {ocrText || '(No text detected)'}
+              </pre>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 p-4 border-t border-border/50 bg-background/50 shrink-0">
           <div className="flex gap-2">
             <button
               onClick={handleCopy}
@@ -288,6 +330,44 @@ function PreviewModal({
                 </>
               )}
             </button>
+            {category === 'image' && (
+              <button
+                disabled={ocrLoading}
+                onClick={async () => {
+                  setOcrLoading(true)
+                  setOcrError(null)
+                  setOcrText(null)
+                  try {
+                    const text = await invoke<string>('ocr_image', { path: previewUrl })
+                    setOcrText(text)
+                    if (text) {
+                      await copyToClipboard(text)
+                      setOcrCopied(true)
+                      setTimeout(() => setOcrCopied(false), 2000)
+                    }
+                  } catch (err) {
+                    setOcrError(err instanceof Error ? err.message : String(err))
+                  } finally {
+                    setOcrLoading(false)
+                  }
+                }}
+                title="Extract text from image (OCR)"
+                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 flex items-center gap-2 disabled:opacity-50 ${
+                  ocrCopied
+                    ? 'bg-green-500/20 text-green-400 border border-green-500/30'
+                    : 'bg-secondary/50 hover:bg-secondary text-foreground border border-border/30'
+                }`}
+              >
+                {ocrLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : ocrCopied ? (
+                  <Check className="w-4 h-4" />
+                ) : (
+                  <ScanText className="w-4 h-4" />
+                )}
+                {ocrCopied ? 'Text copied!' : 'OCR'}
+              </button>
+            )}
             {onDelete && (
               <button
                 onClick={() => {
@@ -322,7 +402,8 @@ function PreviewModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 
@@ -346,6 +427,8 @@ function Thumbnail({ item, onClick }: { item: UploadHistoryItem; onClick: () => 
         <img
           src={previewUrl}
           alt={item.name}
+          loading="lazy"
+          decoding="async"
           className={`w-full h-full object-cover transition-all duration-300 ${loaded ? 'opacity-100' : 'opacity-0'} group-hover:scale-105`}
           onLoad={() => setLoaded(true)}
           onError={() => setError(true)}
@@ -772,7 +855,7 @@ export function UploadHistory({ history, onCopy, onDelete, clipboardFormat, uplo
                   className="relative w-16 h-16 rounded-lg overflow-hidden bg-secondary/30 flex-shrink-0 border border-border/30 hover:border-primary/30 transition-all"
                 >
                   {category === 'image' ? (
-                    <img src={previewUrl} alt={item.name} className="w-full h-full object-cover" />
+                    <img src={previewUrl} alt={item.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center">
                       <FileIcon category={category} size={24} />
@@ -894,17 +977,24 @@ export function UploadHistory({ history, onCopy, onDelete, clipboardFormat, uplo
         </div>
       )}
 
-      {previewItem && (
-        <PreviewModal
-          item={previewItem}
-          onClose={() => setPreviewItem(null)}
-          onCopy={onCopy}
-          onDelete={onDelete}
-          clipboardFormat={clipboardFormat}
-          uploadToken={uploadToken}
-          uploadUrl={uploadUrl}
-        />
-      )}
+      {previewItem && (() => {
+        const idx = filteredHistory.findIndex(i => i.url === previewItem.url)
+        const handlePrev = idx > 0 ? () => setPreviewItem(filteredHistory[idx - 1]) : undefined
+        const handleNext = idx >= 0 && idx < filteredHistory.length - 1 ? () => setPreviewItem(filteredHistory[idx + 1]) : undefined
+        return (
+          <PreviewModal
+            item={previewItem}
+            onClose={() => setPreviewItem(null)}
+            onPrev={handlePrev}
+            onNext={handleNext}
+            onCopy={onCopy}
+            onDelete={onDelete}
+            clipboardFormat={clipboardFormat}
+            uploadToken={uploadToken}
+            uploadUrl={uploadUrl}
+          />
+        )
+      })()}
     </div>
   )
 }

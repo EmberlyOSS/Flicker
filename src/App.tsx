@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { MainLayout } from './components/layout';
 import { PageRouter } from './components/pages';
-import { LoginOverlay, ScreenshotToast, RegionSelector, GlobalRegionOverlay, PermissionsModal } from './components/overlays';
+import { LoginOverlay, ScreenshotToast, CaptureHud, RegionSelector, GlobalRegionOverlay, PermissionsModal } from './components/overlays';
 import { SplashScreen } from './components/shared/SplashScreen';
 import './App.css';
 
@@ -56,10 +56,24 @@ function OverlayRouter() {
 function AppContent() {
   const { config, screenshotStatus, showRegionSelector, setShowRegionSelector, captureAndUploadRegion, showPermissionsModal } = useApp();
   const [showSplash, setShowSplash] = useState(true);
+  const [lastCapture, setLastCapture] = useState<{ url: string; name?: string; screenshot_path?: string } | null>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => setShowSplash(false), 2000);
-    return () => clearTimeout(timer);
+    if (config) {
+      setShowSplash(false);
+    }
+  }, [config]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    import('@tauri-apps/api/event').then(({ listen }) => {
+      listen<{ url: string; name?: string; screenshot_path?: string }>('upload-complete', (event) => {
+        if (event.payload?.url) {
+          setLastCapture(event.payload);
+        }
+      }).then(fn => { unlisten = fn; });
+    }).catch(() => {});
+    return () => { unlisten?.(); };
   }, []);
 
   if (!config) {
@@ -82,6 +96,36 @@ function AppContent() {
       </MainLayout>
 
       <ScreenshotToast status={screenshotStatus} />
+
+      {lastCapture && (
+        <CaptureHud
+          previewSrc={lastCapture.url.endsWith('/raw') ? lastCapture.url : `${lastCapture.url.replace(/\/+$/, '')}/raw`}
+          title={lastCapture.name || 'Screenshot uploaded'}
+          url={lastCapture.url}
+          localPath={lastCapture.screenshot_path}
+          onOpenUrl={(url) => {
+            import('@tauri-apps/plugin-opener').then(({ openUrl }) => openUrl(url)).catch(() => window.open(url, '_blank'));
+          }}
+          onRevealInFinder={(path) => {
+            import('@tauri-apps/api/core').then(({ invoke }) => invoke('reveal_in_finder', { path })).catch(() => {});
+          }}
+          onQuickLook={(path) => {
+            import('@tauri-apps/api/core').then(({ invoke }) => invoke('quick_look_file', { path })).catch(() => {});
+          }}
+          onOcr={async (path) => {
+            try {
+              const { invoke } = await import('@tauri-apps/api/core');
+              const text = await invoke<string>('ocr_image', { path });
+              if (text) {
+                await navigator.clipboard.writeText(text);
+              }
+            } catch {
+              // OCR unavailable or failed
+            }
+          }}
+          onDismiss={() => setLastCapture(null)}
+        />
+      )}
 
       {showRegionSelector && (
         <RegionSelector

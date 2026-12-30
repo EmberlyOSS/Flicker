@@ -168,13 +168,24 @@ impl Default for VideoConfig {
 
 impl Default for HotkeyConfig {
     fn default() -> Self {
-        Self {
-            screenshot_fullscreen: "Control+Shift+S".to_string(),
-            screenshot_region: "Control+Shift+X".to_string(),
-            screenshot_all_monitors: "Control+Shift+A".to_string(),
-            upload_clipboard: "Control+Alt+U".to_string(),
-            open_app: DEFAULT_OPEN_APP_HOTKEY.to_string(),
-            record_video: default_record_video(),
+        if cfg!(target_os = "macos") {
+            Self {
+                screenshot_fullscreen: "Super+Shift+S".to_string(),
+                screenshot_region: "Super+Shift+X".to_string(),
+                screenshot_all_monitors: "Super+Shift+A".to_string(),
+                upload_clipboard: "Super+Alt+U".to_string(),
+                open_app: "Super+Alt+F".to_string(),
+                record_video: default_record_video(),
+            }
+        } else {
+            Self {
+                screenshot_fullscreen: "Control+Shift+S".to_string(),
+                screenshot_region: "Control+Shift+X".to_string(),
+                screenshot_all_monitors: "Control+Shift+A".to_string(),
+                upload_clipboard: "Control+Alt+U".to_string(),
+                open_app: DEFAULT_OPEN_APP_HOTKEY.to_string(),
+                record_video: default_record_video(),
+            }
         }
     }
 }
@@ -211,21 +222,133 @@ pub fn get_config_dir() -> Result<PathBuf, String> {
     Ok(config_dir)
 }
 
+#[cfg(target_os = "macos")]
+const KEYCHAIN_SERVICE: &str = "ca.embrly.flicker";
+#[cfg(target_os = "macos")]
+const KEYCHAIN_ACCOUNT: &str = "upload_token";
+#[cfg(target_os = "macos")]
+static KEYCHAIN_TOKEN_CACHE: once_cell::sync::Lazy<std::sync::Mutex<Option<String>>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
+
+#[cfg(target_os = "macos")]
+fn keychain_get_token() -> Option<String> {
+    if let Ok(guard) = KEYCHAIN_TOKEN_CACHE.lock() {
+        if let Some(cached) = guard.as_ref() {
+            return if cached.is_empty() { None } else { Some(cached.clone()) };
+        }
+    }
+    let output = std::process::Command::new("/usr/bin/security")
+        .args([
+            "find-generic-password",
+            "-s",
+            KEYCHAIN_SERVICE,
+            "-a",
+            KEYCHAIN_ACCOUNT,
+            "-w",
+        ])
+        .output()
+        .ok()?;
+    let token = if output.status.success() {
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    } else {
+        String::new()
+    };
+    if let Ok(mut guard) = KEYCHAIN_TOKEN_CACHE.lock() {
+        *guard = Some(token.clone());
+    }
+    if token.is_empty() {
+        None
+    } else {
+        Some(token)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn keychain_set_token(token: &str) -> Result<(), String> {
+    if token.is_empty() {
+        let _ = std::process::Command::new("/usr/bin/security")
+            .args([
+                "delete-generic-password",
+                "-s",
+                KEYCHAIN_SERVICE,
+                "-a",
+                KEYCHAIN_ACCOUNT,
+            ])
+            .output();
+        if let Ok(mut guard) = KEYCHAIN_TOKEN_CACHE.lock() {
+            *guard = Some(String::new());
+        }
+        return Ok(());
+    }
+
+    let output = std::process::Command::new("/usr/bin/security")
+        .args([
+            "add-generic-password",
+            "-U",
+            "-s",
+            KEYCHAIN_SERVICE,
+            "-a",
+            KEYCHAIN_ACCOUNT,
+            "-w",
+            token,
+        ])
+        .output()
+        .map_err(|e| format!("Failed to run security command: {}", e))?;
+
+    if !output.status.success() {
+        return Err(format!(
+            "Failed to store upload token in macOS Keychain: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    if let Ok(mut guard) = KEYCHAIN_TOKEN_CACHE.lock() {
+        *guard = Some(token.to_string());
+    }
+    Ok(())
+}
+
 pub fn load_config() -> Result<AppConfig, String> {
     let config_dir = get_config_dir()?;
     let config_path = config_dir.join("config.json");
 
     if !config_path.exists() {
-        crate::flog!("load_config: no file at {:?}, using default (token empty)", config_path);
-        return Ok(AppConfig::default());
+        let mut cfg = AppConfig::default();
+        #[cfg(target_os = "macos")]
+        if let Some(token) = keychain_get_token() {
+            cfg.upload_token = token;
+        }
+        crate::flog!("load_config: no file at {:?}, using default (token_len={})", config_path, cfg.upload_token.len());
+        return Ok(cfg);
     }
 
     let content = std::fs::read_to_string(&config_path)
         .map_err(|e| format!("Failed to read config file: {}", e))?;
     crate::flog!("load_config: read {} bytes from {:?}", content.len(), config_path);
 
-    let cfg: AppConfig = serde_json::from_str(&content)
+    let mut cfg: AppConfig = serde_json::from_str(&content)
         .map_err(|e| format!("Failed to parse config file: {}", e))?;
+
+    #[cfg(target_os = "macos")]
+    {
+        if cfg.upload_token.is_empty() {
+            if let Some(token) = keychain_get_token() {
+                cfg.upload_token = token;
+            }
+        } else {
+            // Migrate existing plaintext token into macOS Keychain and strip it from config.json.
+            if let Err(e) = keychain_set_token(&cfg.upload_token) {
+                crate::flog_err!("load_config: failed to migrate token to Keychain: {}", e);
+            } else {
+                let mut scrubbed = cfg.clone();
+                scrubbed.upload_token.clear();
+                if let Ok(json) = serde_json::to_string_pretty(&scrubbed) {
+                    let _ = std::fs::write(&config_path, json);
+                }
+                crate::flog!("load_config: migrated upload_token to macOS Keychain");
+            }
+        }
+    }
+
     crate::flog!("load_config: token_len={} hotkeys: fullscreen='{}' region='{}' record_video='{}' video: sys_audio={} mic={} fps={}",
         cfg.upload_token.len(), cfg.hotkeys.screenshot_fullscreen, cfg.hotkeys.screenshot_region, cfg.hotkeys.record_video,
         cfg.video.include_system_audio, cfg.video.include_mic, cfg.video.fps);
@@ -236,12 +359,26 @@ pub fn save_config(config: &AppConfig) -> Result<(), String> {
     let config_dir = get_config_dir()?;
     let config_path = config_dir.join("config.json");
 
-    let json = serde_json::to_string_pretty(config)
+    #[cfg(target_os = "macos")]
+    let to_write = {
+        keychain_set_token(&config.upload_token)?;
+        let mut scrubbed = config.clone();
+        scrubbed.upload_token.clear();
+        scrubbed
+    };
+
+    #[cfg(not(target_os = "macos"))]
+    let to_write = config.clone();
+
+    let json = serde_json::to_string_pretty(&to_write)
         .map_err(|e| format!("Failed to serialize config: {}", e))?;
     crate::flog!("save_config: writing {} bytes token_len={} to {:?}", json.len(), config.upload_token.len(), config_path);
 
-    std::fs::write(&config_path, json)
-        .map_err(|e| format!("Failed to write config file: {}", e))?;
+    let tmp_path = config_dir.join("config.json.tmp");
+    std::fs::write(&tmp_path, json)
+        .map_err(|e| format!("Failed to write temp config file: {}", e))?;
+    std::fs::rename(&tmp_path, &config_path)
+        .map_err(|e| format!("Failed to atomically save config file: {}", e))?;
 
     crate::flog!("save_config: done");
     Ok(())
