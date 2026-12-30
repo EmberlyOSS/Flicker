@@ -50,7 +50,7 @@ export function MainLayout({ children }: MainLayoutProps) {
                 </div>
             </div>
 
-            <div className="hidden lg:flex fixed top-1.5 left-[78px] z-30 items-center gap-2">
+            <div className="hidden lg:flex fixed top-1.5 left-[78px] z-40 items-center gap-2 pointer-events-auto">
                 <button
                     type="button"
                     onClick={toggleSidebar}
