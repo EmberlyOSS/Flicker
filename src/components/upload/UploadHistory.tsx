@@ -159,11 +159,11 @@ function PreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 pt-10 bg-black/80 backdrop-blur-sm animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="relative max-w-4xl w-full max-h-[90vh] glass-card overflow-hidden border border-border/50"
+        className="relative max-w-4xl w-full max-h-[calc(100vh-3.5rem)] flex flex-col glass-card overflow-hidden border border-border/50"
         onClick={e => e.stopPropagation()}
       >
 
@@ -194,14 +194,14 @@ function PreviewModal({
           </button>
         </div>
 
-        <div className="overflow-auto bg-black/30 max-h-[65vh]">
+        <div className="overflow-auto bg-black/30 flex-1 min-h-0">
           {category === 'image' && (
             <div className="p-4 flex items-center justify-center">
               <img
                 src={previewUrl}
                 alt={item.name}
                 decoding="async"
-                className="block rounded-lg shadow-2xl max-w-full max-h-[60vh] w-auto h-auto object-contain"
+                className="block rounded-lg shadow-2xl max-w-full max-h-[48vh] w-auto h-auto object-contain"
                 draggable={false}
               />
             </div>
@@ -285,7 +285,7 @@ function PreviewModal({
         )}
 
         {(ocrText !== null || ocrError) && (
-          <div className="px-4 py-2.5 border-t border-border/50 bg-background/40">
+          <div className="px-4 py-2.5 border-t border-border/50 bg-background/40 shrink-0">
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-medium text-muted-foreground">
                 {ocrError ? 'OCR Error' : 'Extracted Text (copied to clipboard)'}
@@ -307,7 +307,7 @@ function PreviewModal({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2 p-4 border-t border-border/50 bg-background/50">
+        <div className="flex items-center justify-between gap-2 p-4 border-t border-border/50 bg-background/50 shrink-0">
           <div className="flex gap-2">
             <button
               onClick={handleCopy}

@@ -24,7 +24,9 @@
         "fullscreen": false,
         "resizable": true,
         "alwaysOnTop": false,
-        "visible": true
+        "visible": true,
+        "titleBarStyle": "Transparent",
+        "hiddenTitle": true
       }
     ],
     "security": {

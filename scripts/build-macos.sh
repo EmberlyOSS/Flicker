@@ -14,6 +14,11 @@ if [ ! -d "${BUNDLE_PATH}" ]; then
   exit 1
 fi
 
+echo "Stopping any running Flicker instance..."
+pkill -if "/Applications/Flicker.app" 2>/dev/null || true
+killall Flicker flicker 2>/dev/null || true
+sleep 0.5
+
 echo "Installing to ${DEST_PATH}..."
 rm -rf "${DEST_PATH}"
 cp -R "${BUNDLE_PATH}" "${DEST_PATH}"
@@ -31,7 +36,6 @@ else
   echo "Warning: No Apple Development signing identity found; leaving ad-hoc signed." >&2
 fi
 
-echo "Relaunching ${APP_NAME}..."
-killall Flicker 2>/dev/null || true
+echo "Launching ${APP_NAME}..."
 open "${DEST_PATH}"
 echo "Done!"
