@@ -108,6 +108,8 @@ function PreviewModal({
   const [copied, setCopied] = useState(false)
   const [ocrLoading, setOcrLoading] = useState(false)
   const [ocrCopied, setOcrCopied] = useState(false)
+  const [ocrText, setOcrText] = useState<string | null>(null)
+  const [ocrError, setOcrError] = useState<string | null>(null)
   const [visibility, setVisibility] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC')
   const [password, setPassword] = useState('')
   const [updating, setUpdating] = useState(false)
@@ -282,6 +284,29 @@ function PreviewModal({
           </div>
         )}
 
+        {(ocrText !== null || ocrError) && (
+          <div className="px-4 py-2.5 border-t border-border/50 bg-background/40">
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                {ocrError ? 'OCR Error' : 'Extracted Text (copied to clipboard)'}
+              </span>
+              <button
+                onClick={() => { setOcrText(null); setOcrError(null) }}
+                className="text-xs text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {ocrError ? (
+              <p className="text-xs text-destructive">{ocrError}</p>
+            ) : (
+              <pre className="text-xs text-foreground whitespace-pre-wrap break-words max-h-28 overflow-auto p-2 rounded-md bg-secondary/40 border border-border/40 font-mono">
+                {ocrText || '(No text detected)'}
+              </pre>
+            )}
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-2 p-4 border-t border-border/50 bg-background/50">
           <div className="flex gap-2">
             <button
@@ -309,15 +334,18 @@ function PreviewModal({
                 disabled={ocrLoading}
                 onClick={async () => {
                   setOcrLoading(true)
+                  setOcrError(null)
+                  setOcrText(null)
                   try {
                     const text = await invoke<string>('ocr_image', { path: previewUrl })
+                    setOcrText(text)
                     if (text) {
                       await copyToClipboard(text)
                       setOcrCopied(true)
                       setTimeout(() => setOcrCopied(false), 2000)
                     }
-                  } catch {
-                    // OCR unavailable or failed
+                  } catch (err) {
+                    setOcrError(err instanceof Error ? err.message : String(err))
                   } finally {
                     setOcrLoading(false)
                   }
