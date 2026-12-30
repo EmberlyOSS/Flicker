@@ -206,28 +206,31 @@ pub fn quick_look_file(path: &str) -> Result<(), String> {
 pub fn ocr_image(path: &str) -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
-        let script = r#"
+        let escaped_path = path.replace('\\', "\\\\").replace('"', "\\\"");
+        let script = format!(
+            r#"
 import Foundation
 import Vision
 import AppKit
 
-let args = CommandLine.arguments
-guard args.count > 1 else { exit(1) }
-guard let image = NSImage(contentsOfFile: args[1]),
-      let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+let imagePath = "{}"
+guard let image = NSImage(contentsOfFile: imagePath),
+      let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {{
     fputs("Failed to load image\n", stderr)
     exit(2)
-}
+}}
 let request = VNRecognizeTextRequest()
 request.recognitionLevel = .accurate
 request.usesLanguageCorrection = true
 let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
 try handler.perform([request])
-let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+let lines = (request.results ?? []).compactMap {{ $0.topCandidates(1).first?.string }}
 print(lines.joined(separator: "\n"))
-"#;
+"#,
+            escaped_path
+        );
         let output = std::process::Command::new("/usr/bin/swift")
-            .args(["-e", script, "--", path])
+            .args(["-e", &script])
             .output()
             .map_err(|e| format!("Failed to run Vision OCR: {}", e))?;
         if !output.status.success() {
