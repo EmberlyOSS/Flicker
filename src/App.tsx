@@ -109,6 +109,20 @@ function AppContent() {
           onRevealInFinder={(path) => {
             import('@tauri-apps/api/core').then(({ invoke }) => invoke('reveal_in_finder', { path })).catch(() => {});
           }}
+          onQuickLook={(path) => {
+            import('@tauri-apps/api/core').then(({ invoke }) => invoke('quick_look_file', { path })).catch(() => {});
+          }}
+          onOcr={async (path) => {
+            try {
+              const { invoke } = await import('@tauri-apps/api/core');
+              const text = await invoke<string>('ocr_image', { path });
+              if (text) {
+                await navigator.clipboard.writeText(text);
+              }
+            } catch {
+              // OCR unavailable or failed
+            }
+          }}
           onDismiss={() => setLastCapture(null)}
         />
       )}

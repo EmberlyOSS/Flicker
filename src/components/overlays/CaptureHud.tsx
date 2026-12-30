@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Copy, ExternalLink, FolderOpen, Trash2, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, Eye, FolderOpen, ScanText, Trash2, X } from 'lucide-react'
 
 export interface CaptureHudProps {
     previewSrc: string
@@ -10,6 +10,8 @@ export interface CaptureHudProps {
     onCopyUrl?: (url: string) => void
     onOpenUrl?: (url: string) => void
     onRevealInFinder?: (path: string) => void
+    onQuickLook?: (path: string) => void
+    onOcr?: (path: string) => Promise<void> | void
     onDelete?: () => void
     onDismiss: () => void
 }
@@ -23,10 +25,13 @@ export function CaptureHud({
     onCopyUrl,
     onOpenUrl,
     onRevealInFinder,
+    onQuickLook,
+    onOcr,
     onDelete,
     onDismiss,
 }: CaptureHudProps) {
     const [copied, setCopied] = useState(false)
+    const [ocrDone, setOcrDone] = useState(false)
     const [paused, setPaused] = useState(false)
 
     useEffect(() => {
@@ -54,7 +59,7 @@ export function CaptureHud({
             className="fixed bottom-4 right-4 z-50 w-72 overflow-hidden rounded-xl border border-border/80 bg-card/95 shadow-2xl backdrop-blur-xl animate-slide-up"
         >
             <div className="relative aspect-video w-full bg-black/40 overflow-hidden">
-                <img src={previewSrc} alt={title} className="h-full w-full object-contain" />
+                <img src={previewSrc} alt={title} decoding="async" className="h-full w-full object-contain" />
                 <button
                     type="button"
                     onClick={onDismiss}
@@ -86,6 +91,30 @@ export function CaptureHud({
                             className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
                         >
                             <ExternalLink className="w-3.5 h-3.5" />
+                        </button>
+                    )}
+                    {localPath && onOcr && (
+                        <button
+                            type="button"
+                            onClick={async () => {
+                                await onOcr(localPath)
+                                setOcrDone(true)
+                                setTimeout(() => setOcrDone(false), 1500)
+                            }}
+                            title="Copy text (OCR)"
+                            className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+                        >
+                            {ocrDone ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <ScanText className="w-3.5 h-3.5" />}
+                        </button>
+                    )}
+                    {localPath && onQuickLook && (
+                        <button
+                            type="button"
+                            onClick={() => onQuickLook(localPath)}
+                            title="Quick Look"
+                            className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+                        >
+                            <Eye className="w-3.5 h-3.5" />
                         </button>
                     )}
                     {localPath && onRevealInFinder && (
