@@ -846,10 +846,40 @@ fn open_screen_recording_settings() {
 }
 
 #[tauri::command]
-fn ocr_image(path: String) -> Result<String, String> {
+async fn ocr_image(path: String) -> Result<String, String> {
+    let mut temp_path: Option<std::path::PathBuf> = None;
+    let target_path = if path.starts_with("http://") || path.starts_with("https://") {
+        let resp = reqwest::get(&path)
+            .await
+            .map_err(|e| format!("Failed to fetch image for OCR: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to fetch image for OCR: HTTP {}", resp.status()));
+        }
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("Failed to read image bytes: {}", e))?;
+        let tmp = std::env::temp_dir().join(format!("flicker_ocr_{}.png", uuid::Uuid::new_v4()));
+        std::fs::write(&tmp, &bytes)
+            .map_err(|e| format!("Failed to write temp OCR file: {}", e))?;
+        let s = tmp.to_string_lossy().to_string();
+        temp_path = Some(tmp);
+        s
+    } else {
+        path
+    };
+
+    let result = ocr_local_path(&target_path);
+    if let Some(tmp) = temp_path {
+        let _ = std::fs::remove_file(tmp);
+    }
+    result
+}
+
+fn ocr_local_path(path: &str) -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
-        desktop::macos::ocr_image(&path)
+        desktop::macos::ocr_image(path)
     }
     #[cfg(target_os = "windows")]
     {
@@ -888,7 +918,7 @@ fn ocr_image(path: String) -> Result<String, String> {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let output = std::process::Command::new("tesseract")
-            .args([&path, "stdout"])
+            .args([path, "stdout"])
             .output()
             .map_err(|_| "OCR on Linux requires tesseract (install with your package manager)".to_string())?;
         if !output.status.success() {

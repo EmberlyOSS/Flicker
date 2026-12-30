@@ -3,7 +3,7 @@ import {
   Copy, Trash2, ExternalLink, History, Check, Clock, File,
   Image, Video, Music, FileText, ChevronLeft, ChevronRight,
   Grid3x3, LayoutList, Eye, X, Download, Search, Calendar,
-  ArrowUpDown, SortAsc, SortDesc, CheckSquare, Square, Lock, Globe, Loader2
+  ArrowUpDown, SortAsc, SortDesc, CheckSquare, Square, Lock, Globe, Loader2, ScanText
 } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -106,6 +106,8 @@ function PreviewModal({
   uploadUrl?: string
 }) {
   const [copied, setCopied] = useState(false)
+  const [ocrLoading, setOcrLoading] = useState(false)
+  const [ocrCopied, setOcrCopied] = useState(false)
   const [visibility, setVisibility] = useState<'PUBLIC' | 'PRIVATE'>('PUBLIC')
   const [password, setPassword] = useState('')
   const [updating, setUpdating] = useState(false)
@@ -192,13 +194,12 @@ function PreviewModal({
 
         <div className="overflow-auto bg-black/30 max-h-[65vh]">
           {category === 'image' && (
-            <div className="p-6 flex justify-center">
+            <div className="p-4 flex items-center justify-center">
               <img
                 src={previewUrl}
                 alt={item.name}
                 decoding="async"
-                className="block rounded-lg shadow-2xl max-w-none max-h-none"
-                style={{ width: 'auto', height: 'auto', imageRendering: 'auto' }}
+                className="block rounded-lg shadow-2xl max-w-full max-h-[60vh] w-auto h-auto object-contain"
                 draggable={false}
               />
             </div>
@@ -303,6 +304,41 @@ function PreviewModal({
                 </>
               )}
             </button>
+            {category === 'image' && (
+              <button
+                disabled={ocrLoading}
+                onClick={async () => {
+                  setOcrLoading(true)
+                  try {
+                    const text = await invoke<string>('ocr_image', { path: previewUrl })
+                    if (text) {
+                      await copyToClipboard(text)
+                      setOcrCopied(true)
+                      setTimeout(() => setOcrCopied(false), 2000)
+                    }
+                  } catch {
+                    // OCR unavailable or failed
+                  } finally {
+                    setOcrLoading(false)
+                  }
+                }}
+                title="Extract text from image (OCR)"
+                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 flex items-center gap-2 disabled:opacity-50 ${
+                  ocrCopied
+                    ? 'bg-green-500/20 text-green-400 border border-green-500/30'
+                    : 'bg-secondary/50 hover:bg-secondary text-foreground border border-border/30'
+                }`}
+              >
+                {ocrLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : ocrCopied ? (
+                  <Check className="w-4 h-4" />
+                ) : (
+                  <ScanText className="w-4 h-4" />
+                )}
+                {ocrCopied ? 'Text copied!' : 'OCR'}
+              </button>
+            )}
             {onDelete && (
               <button
                 onClick={() => {
