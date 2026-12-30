@@ -1,3 +1,5 @@
+export { AnnotationEditor } from './AnnotationEditor'
+export type { AnnotationEditorProps } from './AnnotationEditor'
 export { CaptureHud } from './CaptureHud'
 export type { CaptureHudProps } from './CaptureHud'
 export { ScreenshotToast } from './ScreenshotToast'

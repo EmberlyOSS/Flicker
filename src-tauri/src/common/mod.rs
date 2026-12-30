@@ -4,6 +4,7 @@ pub mod upload;
 pub mod permissions;
 pub mod config;
 pub mod history;
+pub mod retry_queue;
 pub mod emberly_api;
 pub mod audit;
 pub mod notifications;

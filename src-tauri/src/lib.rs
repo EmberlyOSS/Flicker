@@ -846,6 +846,29 @@ fn open_screen_recording_settings() {
 }
 
 #[tauri::command]
+fn ocr_image(path: String) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        desktop::macos::ocr_image(&path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("ocr_image is only supported on macOS".to_string())
+    }
+}
+
+#[tauri::command]
+fn get_retry_queue() -> Result<Vec<common::retry_queue::PendingUpload>, String> {
+    common::retry_queue::load_retry_queue()
+}
+
+#[tauri::command]
+fn remove_retry_item(file_path: String) -> Result<(), String> {
+    common::retry_queue::remove_from_retry_queue(&file_path)
+}
+
+#[tauri::command]
 fn quick_look_file(path: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -1000,6 +1023,9 @@ pub fn run() {
             open_accessibility_settings,
             reveal_in_finder,
             quick_look_file,
+            ocr_image,
+            get_retry_queue,
+            remove_retry_item,
             start_video_recording,
             stop_video_recording,
             cancel_video_recording,

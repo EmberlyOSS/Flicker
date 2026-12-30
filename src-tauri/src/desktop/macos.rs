@@ -202,3 +202,45 @@ pub fn quick_look_file(path: &str) -> Result<(), String> {
         Err("quick_look_file is only supported on macOS".to_string())
     }
 }
+
+pub fn ocr_image(path: &str) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let script = r#"
+import Foundation
+import Vision
+import AppKit
+
+let args = CommandLine.arguments
+guard args.count > 1 else { exit(1) }
+guard let image = NSImage(contentsOfFile: args[1]),
+      let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    fputs("Failed to load image\n", stderr)
+    exit(2)
+}
+let request = VNRecognizeTextRequest()
+request.recognitionLevel = .accurate
+request.usesLanguageCorrection = true
+let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+try handler.perform([request])
+let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+print(lines.joined(separator: "\n"))
+"#;
+        let output = std::process::Command::new("/usr/bin/swift")
+            .args(["-e", script, "--", path])
+            .output()
+            .map_err(|e| format!("Failed to run Vision OCR: {}", e))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Vision OCR failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("ocr_image is only supported on macOS".to_string())
+    }
+}

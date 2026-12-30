@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Camera, ChevronDown, Crosshair, Monitor, Layers, ClipboardPaste } from 'lucide-react'
+import { Camera, ChevronDown, Crosshair, Monitor, Layers, ClipboardPaste, Timer } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { NotificationCenter } from '../notifications'
 import { SETTINGS_TAB_KEY } from '../settings/SettingsPage'
@@ -108,6 +108,21 @@ export function Header() {
                                 >
                                     <ClipboardPaste size={14} className="text-primary" />
                                     Upload Clipboard
+                                </button>
+                                <div className="my-1 border-t border-border/60" />
+                                <button
+                                    onClick={() => { setMenuOpen(false); setTimeout(takeFullscreenScreenshot, 3000) }}
+                                    className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-foreground hover:bg-secondary/70 transition-colors"
+                                >
+                                    <Timer size={14} className="text-primary" />
+                                    Capture in 3s
+                                </button>
+                                <button
+                                    onClick={() => { setMenuOpen(false); setTimeout(takeFullscreenScreenshot, 5000) }}
+                                    className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-foreground hover:bg-secondary/70 transition-colors"
+                                >
+                                    <Timer size={14} className="text-primary" />
+                                    Capture in 5s
                                 </button>
                             </div>
                         )}
