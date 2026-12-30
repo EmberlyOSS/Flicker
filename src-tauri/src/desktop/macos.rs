@@ -247,3 +247,92 @@ print(lines.joined(separator: "\n"))
         Err("ocr_image is only supported on macOS".to_string())
     }
 }
+
+pub fn detect_qr_codes(path: &str) -> Result<Vec<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let escaped_path = path.replace('\\', "\\\\").replace('"', "\\\"");
+        let script = format!(
+            r#"
+import Foundation
+import Vision
+import AppKit
+
+let imagePath = "{}"
+guard let image = NSImage(contentsOfFile: imagePath),
+      let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {{
+    fputs("Failed to load image\n", stderr)
+    exit(2)
+}}
+let request = VNDetectBarcodesRequest()
+let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+try handler.perform([request])
+let results = (request.results ?? []).compactMap {{ $0.payloadStringValue }}
+for item in results {{
+    print(item)
+}}
+"#,
+            escaped_path
+        );
+        let output = std::process::Command::new("/usr/bin/swift")
+            .args(["-e", &script])
+            .output()
+            .map_err(|e| format!("Failed to run Vision QR detection: {}", e))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Vision QR detection failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        let values = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        Ok(values)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("detect_qr_codes is only supported on macOS".to_string())
+    }
+}
+
+pub fn share_file(path: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let escaped_path = path.replace('\\', "\\\\").replace('"', "\\\"");
+        let script = format!(
+            r#"
+import AppKit
+import Foundation
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let url = URL(fileURLWithPath: "{}")
+let picker = NSSharingServicePicker(items: [url])
+let win = NSWindow(contentRect: NSRect(x: NSEvent.mouseLocation.x - 1, y: NSEvent.mouseLocation.y - 1, width: 2, height: 2), styleMask: [.borderless], backing: .buffered, defer: false)
+win.isOpaque = false
+win.backgroundColor = .clear
+win.level = .floating
+win.makeKeyAndOrderFront(nil)
+if let view = win.contentView {{
+    picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+}}
+app.activate(ignoringOtherApps: true)
+RunLoop.main.run(until: Date().addingTimeInterval(30))
+"#,
+            escaped_path
+        );
+        std::process::Command::new("/usr/bin/swift")
+            .args(["-e", &script])
+            .spawn()
+            .map_err(|e| format!("Failed to open macOS Share sheet: {}", e))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("share_file is only supported on macOS".to_string())
+    }
+}

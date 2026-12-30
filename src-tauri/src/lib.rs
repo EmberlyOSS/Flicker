@@ -932,6 +932,54 @@ fn ocr_local_path(path: &str) -> Result<String, String> {
 }
 
 #[tauri::command]
+async fn detect_qr_codes(path: String) -> Result<Vec<String>, String> {
+    let mut temp_path: Option<std::path::PathBuf> = None;
+    let target_path = if path.starts_with("http://") || path.starts_with("https://") {
+        let resp = reqwest::get(&path)
+            .await
+            .map_err(|e| format!("Failed to fetch image for QR detection: {}", e))?;
+        if !resp.status().is_success() {
+            return Err(format!("Failed to fetch image for QR detection: HTTP {}", resp.status()));
+        }
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("Failed to read image bytes: {}", e))?;
+        let tmp = std::env::temp_dir().join(format!("flicker_qr_{}.png", uuid::Uuid::new_v4()));
+        std::fs::write(&tmp, &bytes)
+            .map_err(|e| format!("Failed to write temp QR file: {}", e))?;
+        let s = tmp.to_string_lossy().to_string();
+        temp_path = Some(tmp);
+        s
+    } else {
+        path
+    };
+
+    #[cfg(target_os = "macos")]
+    let result = desktop::macos::detect_qr_codes(&target_path);
+    #[cfg(not(target_os = "macos"))]
+    let result: Result<Vec<String>, String> = Err("detect_qr_codes is only supported on macOS".to_string());
+
+    if let Some(tmp) = temp_path {
+        let _ = std::fs::remove_file(tmp);
+    }
+    result
+}
+
+#[tauri::command]
+fn share_file(path: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        desktop::macos::share_file(&path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("share_file is only supported on macOS".to_string())
+    }
+}
+
+#[tauri::command]
 fn get_retry_queue() -> Result<Vec<common::retry_queue::PendingUpload>, String> {
     common::retry_queue::load_retry_queue()
 }
@@ -1123,6 +1171,8 @@ pub fn run() {
             reveal_in_finder,
             quick_look_file,
             ocr_image,
+            detect_qr_codes,
+            share_file,
             get_retry_queue,
             remove_retry_item,
             start_video_recording,
